@@ -17,20 +17,20 @@ class _BookAppointmentScreenState extends State<BookAppointmentScreen> {
   DateTime _selectedDate = DateTime.now();
   String? _selectedTimeSlot;
 
-  final List<String> _timeSlots = [
-    '09:00 AM',
-    '09:30 AM',
-    '10:00 AM',
-    '10:30 AM',
-    '11:00 AM',
-    '11:30 AM',
-    '12:00 PM',
-    '04:00 PM',
-    '04:30 PM',
-    '05:00 PM',
-    '05:30 PM',
-    '06:00 PM',
-  ];
+  List<String> _generateTimeSlots() {
+    List<String> slots = [];
+    final startTime = DateTime(2024, 1, 1, 9, 0); // 9:00 AM
+    final endTime = DateTime(2024, 1, 1, 21, 0); // 9:00 PM
+
+    var currentTime = startTime;
+    while (currentTime.isBefore(endTime)) {
+      slots.add(DateFormat('hh:mm a').format(currentTime));
+      currentTime = currentTime.add(const Duration(minutes: 15));
+    }
+    return slots;
+  }
+
+  late final List<String> _timeSlots = _generateTimeSlots();
 
   Future<void> _selectDate(BuildContext context) async {
     final DateTime? picked = await showDatePicker(
