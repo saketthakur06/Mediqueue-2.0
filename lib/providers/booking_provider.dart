@@ -32,6 +32,14 @@ class BookingProvider with ChangeNotifier {
         throw 'No Internet Connection';
       }
 
+      // Check if the time slot is already booked for this date
+      final existingAppointments = await getAppointmentsForDate(appointment.date);
+      final isSlotTaken = existingAppointments.any((appt) => appt.timeSlot == appointment.timeSlot);
+      
+      if (isSlotTaken) {
+        throw 'This time slot is already booked. Please choose another time.';
+      }
+
       // 1. Get next token to be safe (though simple logic here)
       // In production, use transactions to prevent race conditions
       int nextToken = await getNextToken(appointment.date);
@@ -197,6 +205,78 @@ class BookingProvider with ChangeNotifier {
       }
 
       // TODO: Notify all patients
+    } catch (e) {
+      rethrow;
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // Get all appointments for a specific patient (for the next 7 days)
+  Future<List<AppointmentModel>> getPatientAppointments(String patientId) async {
+    final weeklyAppointments = await getWeeklyAppointments();
+    List<AppointmentModel> patientAppts = [];
+    
+    weeklyAppointments.forEach((date, appts) {
+      patientAppts.addAll(appts.where((appt) => appt.patientId == patientId));
+    });
+    
+    // Sort by date and then by time or token
+    patientAppts.sort((a, b) {
+      int dateComp = a.date.compareTo(b.date);
+      if (dateComp != 0) return dateComp;
+      return a.tokenNumber.compareTo(b.tokenNumber);
+    });
+    
+    return patientAppts;
+  }
+
+  // Reschedule appointment
+  Future<void> rescheduleAppointment(AppointmentModel oldAppointment, String newDate, String newTimeSlot) async {
+    setLoading(true);
+    try {
+      if (!await NetworkService.isConnected()) {
+        throw 'No Internet Connection';
+      }
+
+      // Check if the new time slot is already booked for the new date
+      final existingAppointments = await getAppointmentsForDate(newDate);
+      final isSlotTaken = existingAppointments.any((appt) => appt.timeSlot == newTimeSlot);
+      
+      if (isSlotTaken) {
+        throw 'This time slot is already booked. Please choose another time.';
+      }
+
+      // Remove the old appointment
+      await _db
+          .child('appointments')
+          .child(oldAppointment.date)
+          .child(oldAppointment.id)
+          .remove();
+
+      // Get next token for the new date
+      int nextToken = await getNextToken(newDate);
+
+      // Create new appointment model
+      final newAppointment = AppointmentModel(
+        id: oldAppointment.id, // ID is basically the tokenKey from DB, not saved in toMap
+        patientId: oldAppointment.patientId,
+        patientName: oldAppointment.patientName,
+        date: newDate,
+        timeSlot: newTimeSlot,
+        tokenNumber: nextToken,
+        status: oldAppointment.status,
+      );
+
+      String tokenKey = 'token_${nextToken.toString().padLeft(3, '0')}';
+
+      // Save the new appointment
+      await _db
+          .child('appointments')
+          .child(newDate)
+          .child(tokenKey)
+          .set(newAppointment.toMap());
+
     } catch (e) {
       rethrow;
     } finally {

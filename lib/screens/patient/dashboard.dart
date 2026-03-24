@@ -4,6 +4,7 @@ import 'package:mediq/core/constants/app_strings.dart';
 import 'package:mediq/providers/auth_provider.dart';
 import 'package:mediq/screens/patient/book_appointment.dart';
 import 'package:mediq/screens/patient/token_status.dart';
+import 'package:mediq/screens/patient/my_appointments.dart';
 import 'package:provider/provider.dart';
 
 class PatientDashboard extends StatelessWidget {
@@ -62,6 +63,18 @@ class PatientDashboard extends StatelessWidget {
                 Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const TokenStatusScreen()),
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+            _DashboardCard(
+              title: 'My Appointments',
+              icon: Icons.list_alt,
+              color: Colors.purple,
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const MyAppointmentsScreen()),
                 );
               },
             ),

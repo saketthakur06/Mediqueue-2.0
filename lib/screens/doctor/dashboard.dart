@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mediq/core/constants/app_colors.dart';
 import 'package:mediq/providers/auth_provider.dart';
-import 'package:mediq/screens/doctor/token_control.dart';
 import 'package:mediq/screens/doctor/appointment_list_screen.dart';
 import 'package:provider/provider.dart';
 
@@ -39,19 +38,6 @@ class DoctorDashboard extends StatelessWidget {
               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 32),
-            _DashboardCard(
-              title: 'Manage Tokens',
-              subtitle: 'Call, Skip, Emergency',
-              icon: Icons.confirmation_number,
-              color: AppColors.primary,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const TokenControlScreen()),
-                );
-              },
-            ),
-            const SizedBox(height: 16),
             _DashboardCard(
               title: 'Today\'s Appointments',
               subtitle: 'View List',
