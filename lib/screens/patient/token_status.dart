@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:intl/intl.dart';
 import 'package:mediq/core/constants/app_colors.dart';
 import 'package:mediq/core/constants/app_strings.dart';
+import 'package:mediq/models/appointment_model.dart';
+import 'package:mediq/providers/auth_provider.dart';
+import 'package:provider/provider.dart';
 
 class TokenStatusScreen extends StatefulWidget {
   const TokenStatusScreen({super.key});
@@ -12,8 +16,10 @@ class TokenStatusScreen extends StatefulWidget {
 
 class _TokenStatusScreenState extends State<TokenStatusScreen> {
   final DatabaseReference _db = FirebaseDatabase.instance.ref();
-  int _currentToken = 0;
-  final String _currentStatus = 'Waiting';
+  int? _currentToken;
+  int? _patientToken;
+  String? _patientStatus;
+  int _estimatedWaitMins = 0;
 
   @override
   void initState() {
@@ -22,16 +28,65 @@ class _TokenStatusScreenState extends State<TokenStatusScreen> {
   }
 
   void _listenToToken() {
-    _db.child('currentToken/tokenNumber').onValue.listen((event) {
+    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final user = Provider.of<AuthProvider>(context, listen: false).userModel;
+
+    _db.child('appointments').child(today).onValue.listen((event) {
       if (event.snapshot.exists) {
-        setState(() {
-          _currentToken = int.parse(event.snapshot.value.toString());
+        final data = Map<String, dynamic>.from(event.snapshot.value as Map);
+        List<AppointmentModel> appointments = [];
+        data.forEach((key, value) {
+          appointments.add(AppointmentModel.fromMap(Map<String, dynamic>.from(value), key));
         });
+
+        // Sort by token number
+        appointments.sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+        final waiting = appointments.where((a) => a.status == 'waiting').toList();
+
+        int? currentToken;
+        if (waiting.isNotEmpty) {
+          currentToken = waiting.first.tokenNumber;
+        }
+
+        int? patientToken;
+        String? patientStatus;
+        int estimatedWait = 0;
+
+        if (user != null) {
+          final myAppointments = appointments.where((a) => a.patientId == user.uid).toList();
+          if (myAppointments.isNotEmpty) {
+            // Find the most relevant appointment for today (first one usually)
+            final myTodayAppt = myAppointments.first;
+            patientToken = myTodayAppt.tokenNumber;
+            patientStatus = myTodayAppt.status;
+
+            if (myTodayAppt.status == 'waiting' && currentToken != null) {
+              final appointmentsAhead = waiting.where((a) => a.tokenNumber < patientToken!).length;
+              estimatedWait = appointmentsAhead * 15;
+            }
+          }
+        }
+
+        if (mounted) {
+          setState(() {
+            _currentToken = currentToken;
+            _patientToken = patientToken;
+            _patientStatus = patientStatus;
+            _estimatedWaitMins = estimatedWait;
+          });
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+            _currentToken = null;
+            _patientToken = null;
+            _patientStatus = null;
+            _estimatedWaitMins = 0;
+          });
+        }
       }
     });
-
-    // We can also listen to specific patient status if we had their token ID
-    // keeping it simple for now as per instructions "See current token being served"
   }
 
   @override
@@ -61,7 +116,7 @@ class _TokenStatusScreenState extends State<TokenStatusScreen> {
                 ],
               ),
               child: Text(
-                '$_currentToken',
+                _currentToken != null ? '$_currentToken' : '-',
                 style: const TextStyle(
                   fontSize: 80,
                   fontWeight: FontWeight.bold,
@@ -70,15 +125,18 @@ class _TokenStatusScreenState extends State<TokenStatusScreen> {
               ),
             ),
             const SizedBox(height: 40),
-            const Text(
-              'Your Token: 0', // Placeholder, ideally fetch from user's last booking
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            Text(
+              _patientToken != null 
+                  ? 'Your Token: $_patientToken (${_patientStatus?.toUpperCase()})' 
+                  : 'You have no appointments today',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
-            const Text(
-              'Estimated Wait: 15 mins',
-              style: TextStyle(fontSize: 16, color: Colors.grey),
-            ),
+            if (_patientToken != null && _patientStatus == 'waiting')
+              Text(
+                'Estimated Wait: $_estimatedWaitMins mins',
+                style: const TextStyle(fontSize: 16, color: Colors.grey),
+              ),
           ],
         ),
       ),
