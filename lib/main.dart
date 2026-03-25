@@ -6,8 +6,7 @@ import 'package:mediq/core/constants/app_strings.dart';
 import 'package:mediq/providers/auth_provider.dart';
 import 'package:mediq/providers/booking_provider.dart';
 import 'package:mediq/screens/shared/splash_screen.dart';
-import 'package:mediq/screens/auth/login_screen.dart';
-import 'package:mediq/screens/auth/register_screen.dart';
+import 'package:mediq/screens/auth/welcome_screen.dart';
 import 'package:mediq/screens/patient/dashboard.dart';
 import 'package:mediq/screens/doctor/dashboard.dart';
 import 'firebase_options.dart';
@@ -44,8 +43,7 @@ class MyApp extends StatelessWidget {
         initialRoute: '/',
         routes: {
           '/': (context) => const SplashScreen(),
-          '/login': (context) => const LoginScreen(),
-          '/register': (context) => const RegisterScreen(),
+          '/welcome': (context) => const WelcomeScreen(),
           '/patient_dashboard': (context) => const PatientDashboard(),
           '/doctor_dashboard': (context) => const DoctorDashboard(),
         },

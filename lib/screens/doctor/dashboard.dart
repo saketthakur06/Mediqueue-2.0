@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mediq/core/constants/app_colors.dart';
 import 'package:mediq/providers/auth_provider.dart';
 import 'package:mediq/screens/doctor/token_control.dart';
+import 'package:mediq/screens/doctor/appointment_list_screen.dart';
 import 'package:provider/provider.dart';
 
 class DoctorDashboard extends StatelessWidget {
@@ -19,7 +20,11 @@ class DoctorDashboard extends StatelessWidget {
             icon: const Icon(Icons.logout),
             onPressed: () {
               Provider.of<AuthProvider>(context, listen: false).logout();
-              Navigator.pushReplacementNamed(context, '/login');
+              Navigator.pushNamedAndRemoveUntil(
+                context,
+                '/welcome',
+                (route) => false,
+              );
             },
           ),
         ],
@@ -53,7 +58,12 @@ class DoctorDashboard extends StatelessWidget {
               icon: Icons.list_alt,
               color: AppColors.secondary,
               onTap: () {
-                // TODO: Navigate to list view
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const AppointmentListScreen(),
+                  ),
+                );
               },
             ),
           ],

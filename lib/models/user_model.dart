@@ -9,7 +9,10 @@ class UserModel {
     required this.email,
     this.displayName,
     required this.role,
+    this.licenseNumber,
   });
+
+  final String? licenseNumber;
 
   factory UserModel.fromMap(Map<String, dynamic> data, String uid) {
     return UserModel(
@@ -17,10 +20,16 @@ class UserModel {
       email: data['email'] ?? '',
       displayName: data['displayName'],
       role: data['role'] ?? 'patient',
+      licenseNumber: data['licenseNumber'],
     );
   }
 
   Map<String, dynamic> toMap() {
-    return {'email': email, 'displayName': displayName, 'role': role};
+    return {
+      'email': email,
+      'displayName': displayName,
+      'role': role,
+      'licenseNumber': licenseNumber,
+    };
   }
 }

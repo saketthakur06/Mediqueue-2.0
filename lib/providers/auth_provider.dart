@@ -50,32 +50,25 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  Future<void> register(String email, String password) async {
-    setLoading(true);
-    try {
-      await _authService.register(email, password);
-      // Note: User data is not saved here yet, will be saved after role selection
-    } catch (e) {
-      rethrow;
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  Future<void> completeRegistration(
+  Future<void> register(
     String email,
+    String password,
     String? name,
     String role,
+    String? licenseNumber,
   ) async {
     setLoading(true);
     try {
-      User? currentUser = _authService.currentUser;
+      UserCredential cred = await _authService.register(email, password);
+      User? currentUser = cred.user;
+
       if (currentUser != null) {
         UserModel newUser = UserModel(
           uid: currentUser.uid,
           email: email,
           displayName: name,
           role: role,
+          licenseNumber: licenseNumber,
         );
         await _authService.saveUserData(newUser);
         _userModel = newUser;

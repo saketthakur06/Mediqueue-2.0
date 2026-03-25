@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:mediq/core/constants/app_strings.dart';
+import 'package:mediq/core/constants/app_colors.dart';
 import 'package:mediq/providers/auth_provider.dart';
 import 'package:mediq/screens/auth/register_screen.dart';
 import 'package:provider/provider.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final String role; // 'patient' or 'doctor'
+  const LoginScreen({super.key, required this.role});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -30,13 +32,22 @@ class _LoginScreenState extends State<LoginScreen> {
       // Check role and navigate
       final user = Provider.of<AuthProvider>(context, listen: false).userModel;
       if (user != null) {
+        // Optional: Verify if the logged-in user's role matches the selected role
+        // For now, we just respect the user's actual role from DB
         if (user.role == 'patient') {
-          Navigator.pushReplacementNamed(context, '/patient_dashboard');
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            '/patient_dashboard',
+            (route) => false,
+          );
         } else {
-          Navigator.pushReplacementNamed(context, '/doctor_dashboard');
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            '/doctor_dashboard',
+            (route) => false,
+          );
         }
       } else {
-        // Fallback if data sync issue, maybe go to role selection or generic home
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('User role not found. Please contact support.'),
@@ -53,6 +64,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final isLoading = Provider.of<AuthProvider>(context).isLoading;
+    final isDoctor = widget.role == 'doctor';
 
     return Scaffold(
       body: SafeArea(
@@ -66,13 +78,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Text(
                   AppStrings.appName,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primary,
+                  ),
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  AppStrings.loginTitle,
+                Text(
+                  'Login as ${isDoctor ? "Doctor" : "Patient"}',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 20, color: Colors.grey),
+                  style: const TextStyle(fontSize: 20, color: Colors.grey),
                 ),
                 const SizedBox(height: 48),
                 Form(
@@ -83,6 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _emailController,
                         decoration: const InputDecoration(
                           labelText: AppStrings.emailHint,
+                          prefixIcon: Icon(Icons.email),
                         ),
                         keyboardType: TextInputType.emailAddress,
                         validator: (v) =>
@@ -93,6 +110,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _passwordController,
                         decoration: const InputDecoration(
                           labelText: AppStrings.passwordHint,
+                          prefixIcon: Icon(Icons.lock),
                         ),
                         obscureText: true,
                         validator: (v) =>
@@ -106,14 +124,22 @@ class _LoginScreenState extends State<LoginScreen> {
                     ? const Center(child: CircularProgressIndicator())
                     : ElevatedButton(
                         onPressed: _login,
-                        child: const Text(AppStrings.loginButton),
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        child: const Text(
+                          AppStrings.loginButton,
+                          style: TextStyle(fontSize: 18),
+                        ),
                       ),
-                const SizedBox(height: 24), // Replaced Spacer
+                const SizedBox(height: 24),
                 TextButton(
                   onPressed: () {
-                    Navigator.push(
+                    Navigator.pushReplacement(
                       context,
-                      MaterialPageRoute(builder: (_) => const RegisterScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => RegisterScreen(role: widget.role),
+                      ),
                     );
                   },
                   child: const Text(AppStrings.dontHaveAccount),

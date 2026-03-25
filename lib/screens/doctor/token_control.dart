@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_database/firebase_database.dart';
+import 'package:intl/intl.dart';
 import 'package:mediq/core/constants/app_colors.dart';
-import 'package:mediq/core/constants/app_strings.dart';
+import 'package:mediq/models/appointment_model.dart';
+import 'package:mediq/providers/booking_provider.dart';
+import 'package:provider/provider.dart';
 
 class TokenControlScreen extends StatefulWidget {
   const TokenControlScreen({super.key});
@@ -11,144 +13,250 @@ class TokenControlScreen extends StatefulWidget {
 }
 
 class _TokenControlScreenState extends State<TokenControlScreen> {
-  final DatabaseReference _db = FirebaseDatabase.instance.ref();
-  int _currentToken = 0;
-  bool _isLoading = false;
+  AppointmentModel? currentAppointment;
 
   @override
   void initState() {
     super.initState();
-    _listenToToken();
+    _loadCurrentAppointment();
   }
 
-  void _listenToToken() {
-    _db.child('currentToken/tokenNumber').onValue.listen((event) {
-      if (event.snapshot.exists) {
+  Future<void> _loadCurrentAppointment() async {
+    // Wrap in microtask to avoid setState during build if called immediately
+    Future.microtask(() async {
+      final provider = Provider.of<BookingProvider>(context, listen: false);
+      final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final appointments = await provider.getAppointmentsForDate(today);
+
+      // Find first 'waiting' appointment
+      final waiting = appointments.where((a) => a.status == 'waiting').toList();
+
+      if (mounted) {
         setState(() {
-          _currentToken = int.parse(event.snapshot.value.toString());
+          currentAppointment = waiting.isNotEmpty ? waiting.first : null;
         });
       }
     });
   }
 
-  Future<void> _updateToken(int newToken, String status) async {
-    setState(() => _isLoading = true);
+  Future<void> _handleNext() async {
+    if (currentAppointment == null) return;
     try {
-      // Update Current Token
-      await _db.child('currentToken').set({
-        'tokenNumber': newToken,
-        'updatedAt': DateTime.now().toIso8601String(),
-        'status': status,
-      });
-
-      // Update Doctor Controls
-      await _db.child('doctorControls').set({
-        'action': status, // next, skip, emergency
-        'timestamp': DateTime.now().millisecondsSinceEpoch,
-      });
-
-      // Also find the appointment in /appointments/YYYY-MM-DD/token_XXX and update status
-      // This part requires querying which is a bit complex without exact path,
-      // but strictly adhering to "Update Firebase Realtime Database"
-    } catch (e) {
-      ScaffoldMessenger.of(
+      await Provider.of<BookingProvider>(
         context,
-      ).showSnackBar(SnackBar(content: Text('Error: $e')));
-    } finally {
-      setState(() => _isLoading = false);
+        listen: false,
+      ).markAsCompleted(currentAppointment!);
+      await _loadCurrentAppointment(); // Load next
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Patient marked as completed')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    }
+  }
+
+  Future<void> _handleSkip() async {
+    if (currentAppointment == null) return;
+    try {
+      await Provider.of<BookingProvider>(
+        context,
+        listen: false,
+      ).skipAppointment(currentAppointment!);
+      await _loadCurrentAppointment(); // Load next (skipped one moved to end)
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Patient skipped and moved to end')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    }
+  }
+
+  Future<void> _handleEmergency() async {
+    // Show dialog to pick delay
+    int? delay = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Emergency Delay'),
+        content: const Text(
+          'Select delay duration. This will push all remaining appointments back.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 15),
+            child: const Text('15 Min'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 30),
+            child: const Text('30 Min'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 60),
+            child: const Text('1 Hour'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+
+    if (delay != null) {
+      try {
+        final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+        await Provider.of<BookingProvider>(
+          context,
+          listen: false,
+        ).triggerEmergency(today, delay);
+
+        await _loadCurrentAppointment(); // Reload to reflect changes if any
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Emergency delay of $delay mins applied')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Error: $e')));
+        }
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    bool isLoading = Provider.of<BookingProvider>(context).isLoading;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Token Controls')),
+      appBar: AppBar(title: const Text('Manage Tokens')),
       body: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          children: [
-            const Spacer(),
-            const Text(
-              AppStrings.currentServing,
-              style: TextStyle(fontSize: 24, color: Colors.grey),
-            ),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(40),
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withOpacity(0.4),
-                    blurRadius: 20,
-                    spreadRadius: 5,
-                  ),
-                ],
-              ),
-              child: Text(
-                '$_currentToken',
-                style: const TextStyle(
-                  fontSize: 80,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            const Spacer(),
-            if (_isLoading)
-              const CircularProgressIndicator()
-            else
-              Column(
+        padding: const EdgeInsets.all(16.0),
+        child: isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ElevatedButton.icon(
-                    onPressed: () => _updateToken(_currentToken + 1, 'called'),
-                    icon: const Icon(Icons.navigate_next),
-                    label: const Text(AppStrings.nextToken),
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.all(20),
-                      textStyle: const TextStyle(fontSize: 20),
+                  Expanded(
+                    flex: 2,
+                    child: Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.1),
+                            blurRadius: 10,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: currentAppointment == null
+                          ? const Center(
+                              child: Text(
+                                'No waiting patients',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            )
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Text(
+                                  'Current Patient',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  'Token #${currentAppointment!.tokenNumber}',
+                                  style: const TextStyle(
+                                    fontSize: 48,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  currentAppointment!.patientName,
+                                  style: const TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Time: ${currentAppointment!.timeSlot}',
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    color: AppColors.secondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () =>
-                              _updateToken(_currentToken + 1, 'skipped'),
-                          icon: const Icon(
-                            Icons.skip_next,
-                          ), // Using skip_next as skip
-                          label: const Text(AppStrings.skipToken),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.all(16),
-                            foregroundColor: Colors.orange,
-                            side: const BorderSide(color: Colors.orange),
+                  const SizedBox(height: 32),
+                  if (currentAppointment != null) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _handleSkip,
+                            icon: const Icon(Icons.skip_next),
+                            label: const Text('SKIP'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.orange,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () =>
-                              _updateToken(_currentToken, 'emergency'),
-                          icon: const Icon(Icons.warning_amber),
-                          label: const Text(AppStrings.emergency),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.all(16),
-                            foregroundColor: Colors.red,
-                            side: const BorderSide(color: Colors.red),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _handleNext,
+                            icon: const Icon(Icons.check),
+                            label: const Text('NEXT'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.success,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
                           ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: _handleEmergency,
+                      icon: const Icon(Icons.warning_amber_rounded),
+                      label: const Text('EMERGENCY DELAY'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.error,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ],
               ),
-            const SizedBox(height: 48),
-          ],
-        ),
       ),
     );
   }
