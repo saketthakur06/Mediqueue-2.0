@@ -41,6 +41,7 @@ app.*.map.json
 
 # Android Studio will place build artifacts here
 /android/app/debug
+/android/build/
 
 # Firebase / Secrets
 google-services.json

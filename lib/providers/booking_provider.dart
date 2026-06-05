@@ -231,6 +231,176 @@ class BookingProvider with ChangeNotifier {
     return patientAppts;
   }
 
+  // =============================================
+  // HARDWARE CONSOLE INTEGRATION
+  // =============================================
+
+  // Stream the /console node for real-time UI updates
+  Stream<DatabaseEvent> get consoleStream {
+    return _db.child('console').onValue;
+  }
+
+  // Initialize or reset the console node for today
+  Future<void> initializeConsole(String date) async {
+    final snapshot = await _db.child('console').get();
+    if (!snapshot.exists) {
+      await _db.child('console').set({
+        'currentToken': 0,
+        'currentDate': date,
+        'emergencyActive': false,
+        'lastAction': 'init',
+        'lastUpdated': ServerValue.timestamp,
+      });
+    } else {
+      // Update date if it changed (new day)
+      final data = Map<String, dynamic>.from(snapshot.value as Map);
+      if (data['currentDate'] != date) {
+        await _db.child('console').update({
+          'currentDate': date,
+          'currentToken': 0,
+          'emergencyActive': false,
+          'lastAction': 'init',
+          'lastUpdated': ServerValue.timestamp,
+        });
+      }
+    }
+  }
+
+  // NEXT: Mark current token as completed, advance to next waiting token
+  Future<void> callNextToken(String date) async {
+    setLoading(true);
+    try {
+      final appointments = await getAppointmentsForDate(date);
+      final waiting = appointments.where((a) => a.status == 'waiting').toList();
+      waiting.sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+      if (waiting.isEmpty) return;
+
+      // Mark the first waiting as completed
+      final current = waiting.first;
+      await _db
+          .child('appointments')
+          .child(date)
+          .child(current.id)
+          .update({'status': 'completed'});
+
+      // Find the next waiting token
+      int nextToken = 0;
+      if (waiting.length > 1) {
+        nextToken = waiting[1].tokenNumber;
+      }
+
+      // Update console
+      await _db.child('console').update({
+        'currentToken': nextToken,
+        'currentDate': date,
+        'lastAction': 'next',
+        'lastUpdated': ServerValue.timestamp,
+      });
+    } catch (e) {
+      rethrow;
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // SKIP: Move current token 5 positions back in the waiting queue
+  Future<void> skipCurrentToken(String date) async {
+    setLoading(true);
+    try {
+      final appointments = await getAppointmentsForDate(date);
+      final waiting = appointments.where((a) => a.status == 'waiting').toList();
+      waiting.sort((a, b) => a.tokenNumber.compareTo(b.tokenNumber));
+
+      if (waiting.isEmpty) return;
+
+      final current = waiting.first;
+
+      // Determine the new position: 5 positions later, or end if fewer than 5 remaining
+      if (waiting.length <= 1) return; // Nothing to skip to
+
+      int insertAfterIndex = 5 < waiting.length ? 5 : waiting.length - 1;
+      int newTokenNumber;
+
+      if (insertAfterIndex >= waiting.length - 1) {
+        // Place after the last waiting token
+        newTokenNumber = waiting.last.tokenNumber + 1;
+      } else {
+        // Place between position [insertAfterIndex] and [insertAfterIndex + 1]
+        // We'll give it the token number of the item at insertAfterIndex
+        // and shift that item's token up. Simpler: just delete and re-insert with a new token.
+        newTokenNumber = waiting[insertAfterIndex].tokenNumber + 1;
+      }
+
+      // Remove old entry
+      await _db
+          .child('appointments')
+          .child(date)
+          .child(current.id)
+          .remove();
+
+      // Create new entry with shifted token number
+      String newTokenKey = 'token_${newTokenNumber.toString().padLeft(3, '0')}';
+      final skippedAppointment = AppointmentModel(
+        id: newTokenKey,
+        patientId: current.patientId,
+        patientName: current.patientName,
+        date: current.date,
+        timeSlot: current.timeSlot,
+        tokenNumber: newTokenNumber,
+        status: 'waiting',
+      );
+
+      await _db
+          .child('appointments')
+          .child(date)
+          .child(newTokenKey)
+          .set(skippedAppointment.toMap());
+
+      // The new current token is the next waiting one (was index 1)
+      int newCurrentToken = waiting.length > 1 ? waiting[1].tokenNumber : 0;
+
+      // Update console
+      await _db.child('console').update({
+        'currentToken': newCurrentToken,
+        'currentDate': date,
+        'lastAction': 'skip',
+        'lastUpdated': ServerValue.timestamp,
+      });
+    } catch (e) {
+      rethrow;
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // EMERGENCY: Toggle emergency state — does NOT touch appointments
+  Future<void> toggleEmergency() async {
+    setLoading(true);
+    try {
+      final snapshot = await _db.child('console/emergencyActive').get();
+      bool currentState = false;
+      if (snapshot.exists) {
+        currentState = snapshot.value as bool;
+      }
+
+      bool newState = !currentState;
+      await _db.child('console').update({
+        'emergencyActive': newState,
+        'lastAction': newState ? 'emergency_on' : 'emergency_off',
+        'lastUpdated': ServerValue.timestamp,
+      });
+    } catch (e) {
+      rethrow;
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // =============================================
+  // END HARDWARE CONSOLE INTEGRATION
+  // =============================================
+
   // Reschedule appointment
   Future<void> rescheduleAppointment(AppointmentModel oldAppointment, String newDate, String newTimeSlot) async {
     setLoading(true);
