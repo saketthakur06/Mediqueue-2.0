@@ -21,18 +21,33 @@ class _BookAppointmentScreenState extends State<BookAppointmentScreen> {
 
   List<String> _generateTimeSlots() {
     List<String> slots = [];
-    final startTime = DateTime(2024, 1, 1, 9, 0); // 9:00 AM
-    final endTime = DateTime(2024, 1, 1, 21, 0); // 9:00 PM
+    final now = DateTime.now();
+
+    // Check if _selectedDate is today
+    final isToday = _selectedDate.year == now.year &&
+                    _selectedDate.month == now.month &&
+                    _selectedDate.day == now.day;
+
+    final startTime = DateTime(now.year, now.month, now.day, 9, 0); // 9:00 AM
+    final endTime = DateTime(now.year, now.month, now.day, 21, 0); // 9:00 PM
 
     var currentTime = startTime;
     while (currentTime.isBefore(endTime)) {
-      slots.add(DateFormat('hh:mm a').format(currentTime));
+      final slotTimeStr = DateFormat('hh:mm a').format(currentTime);
+
+      if (isToday) {
+        if (currentTime.isAfter(now)) {
+          slots.add(slotTimeStr);
+        }
+      } else {
+        slots.add(slotTimeStr);
+      }
       currentTime = currentTime.add(const Duration(minutes: 15));
     }
     return slots;
   }
 
-  late final List<String> _timeSlots = _generateTimeSlots();
+  List<String> get _timeSlots => _generateTimeSlots();
 
   Future<void> _selectDate(BuildContext context) async {
     final DateTime? picked = await showDatePicker(
@@ -44,6 +59,7 @@ class _BookAppointmentScreenState extends State<BookAppointmentScreen> {
     if (picked != null && picked != _selectedDate) {
       setState(() {
         _selectedDate = picked;
+        _selectedTimeSlot = null; // Clear selection when date changes
       });
     }
   }
@@ -53,6 +69,17 @@ class _BookAppointmentScreenState extends State<BookAppointmentScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select a time slot')),
       );
+      return;
+    }
+
+    final availableSlots = _generateTimeSlots();
+    if (!availableSlots.contains(_selectedTimeSlot)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selected time slot has already passed. Please choose another slot.')),
+      );
+      setState(() {
+        _selectedTimeSlot = null;
+      });
       return;
     }
 

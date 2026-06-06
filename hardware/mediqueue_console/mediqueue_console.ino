@@ -1,6 +1,6 @@
 /*
  * MediQueue Hardware Console
- * ESP32 + 16x2 LCD (I2C) + DFPlayer Mini + 3 Buttons
+ * ESP32 + 16x2 LCD (I2C) + 3 Buttons
  * 
  * Connects to Firebase Realtime Database to manage hospital queue.
  * 
@@ -12,11 +12,6 @@
  * Required Libraries (install via Arduino Library Manager):
  *   - Firebase_ESP_Client (by mobizt)
  *   - LiquidCrystal_I2C
- *   - DFRobotDFPlayerMini
- *   
- * Required: MP3 files on SD card in /mp3/ folder:
- *   0001.mp3 - 0099.mp3 (token number announcements)
- *   0100.mp3 (emergency announcement)
  */
 
 // ============== WiFi & Firebase Credentials ==============
@@ -36,9 +31,6 @@
 #define LCD_COLS        16
 #define LCD_ROWS        2
 
-// DFPlayer on Serial2 (ESP32 default: RX2=16, TX2=17)
-#define DFPLAYER_RX     16
-#define DFPLAYER_TX     17
 
 // ============== Debounce ==============
 #define DEBOUNCE_MS     300
@@ -49,7 +41,6 @@
 #include <addons/RTDBHelper.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
-#include <DFRobotDFPlayerMini.h>
 
 // ============== Objects ==============
 FirebaseData fbdo;
@@ -58,7 +49,6 @@ FirebaseAuth auth;
 FirebaseConfig config;
 
 LiquidCrystal_I2C lcd(LCD_ADDR, LCD_COLS, LCD_ROWS);
-DFRobotDFPlayerMini dfPlayer;
 
 // ============== State Variables ==============
 struct WaitingInfo {
@@ -122,16 +112,6 @@ void lcdShowMessage(String line1, String line2) {
   lcd.print(line2);
 }
 
-// ============== DFPlayer: Play token number ==============
-void playTokenAudio(int token) {
-  if (token > 0 && token <= 99) {
-    dfPlayer.playMp3Folder(token); // plays /mp3/0001.mp3 - /mp3/0099.mp3
-  }
-}
-
-void playEmergencyAudio() {
-  dfPlayer.playMp3Folder(100); // plays /mp3/0100.mp3
-}
 
 // ============== WiFi Setup ==============
 void connectWiFi() {
@@ -310,7 +290,6 @@ void handleNext() {
 
   if (nextToken > 0) {
     lcdShowToken(nextToken);
-    playTokenAudio(nextToken);
   } else {
     lcdShowMessage("Queue Complete!", "All tokens done");
   }
@@ -400,7 +379,6 @@ void handleSkip() {
 
   currentToken = newCurrent;
   lcdShowToken(newCurrent);
-  playTokenAudio(newCurrent);
 
   Serial.println("Skipped. New current: " + String(newCurrent));
 }
@@ -419,13 +397,11 @@ void handleEmergency() {
 
   if (emergencyActive) {
     lcdShowEmergency();
-    playEmergencyAudio();
     Serial.println("Emergency ON");
   } else {
     // Restore current token display
     if (currentToken > 0) {
       lcdShowToken(currentToken);
-      playTokenAudio(currentToken);
     } else {
       lcdShowMessage("Queue Ready", "Press NEXT");
     }
@@ -450,18 +426,7 @@ void setup() {
   pinMode(BTN_SKIP, INPUT_PULLUP);
   pinMode(BTN_EMERGENCY, INPUT_PULLUP);
 
-  // Initialize DFPlayer
-  Serial2.begin(9600, SERIAL_8N1, DFPLAYER_RX, DFPLAYER_TX);
-  delay(500);
-  
-  if (dfPlayer.begin(Serial2)) {
-    Serial.println("DFPlayer initialized.");
-    dfPlayer.volume(25); // Volume: 0-30
-  } else {
-    Serial.println("DFPlayer init FAILED! Check wiring.");
-    lcdShowMessage("DFPlayer ERROR!", "Check wiring");
-    delay(2000);
-  }
+
 
   // Connect WiFi
   connectWiFi();

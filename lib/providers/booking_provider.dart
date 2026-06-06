@@ -19,7 +19,16 @@ class BookingProvider with ChangeNotifier {
   Future<int> getNextToken(String date) async {
     final snapshot = await _db.child('appointments').child(date).get();
     if (snapshot.exists) {
-      return snapshot.children.length + 1;
+      final data = Map<String, dynamic>.from(snapshot.value as Map);
+      int maxToken = 0;
+      data.forEach((key, value) {
+        final map = Map<String, dynamic>.from(value);
+        final token = map['tokenNumber'] as int? ?? 0;
+        if (token > maxToken) {
+          maxToken = token;
+        }
+      });
+      return maxToken + 1;
     }
     return 1;
   }
